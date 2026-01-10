@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { Check, AlertTriangle } from "lucide-react";
 import StatusBadge from "./StatusBadge";
+import { useTeamMemberProfiles } from "@/hooks/useTeamMemberProfiles";
 
 interface Task {
   id: string;
@@ -21,17 +22,36 @@ interface TaskSectionProps {
   onTaskUpdate: (taskId: string, updates: Partial<Task>) => void;
   onMarkDone?: () => void;
   onStopTaskTimer?: (taskId: string) => void;
+  user?: any;
+  teamMembers?: string[];
 }
 
 type FilterType = "all" | "active" | "completed" | "at-risk" | "inactive";
 
 const mockMembers = ["Alex Chen", "Sarah Kim", "Mike Johnson", "Emily Davis"];
 
-const TaskSection = ({ onTaskSelect, selectedTask, tasks, onTaskUpdate, onMarkDone, onStopTaskTimer }: TaskSectionProps) => {
+const TaskSection = ({ onTaskSelect, selectedTask, tasks, onTaskUpdate, onMarkDone, onStopTaskTimer, user, teamMembers }: TaskSectionProps) => {
   const [newTask, setNewTask] = useState("");
-  const [assignee, setAssignee] = useState(mockMembers[0]);
+  const [assignee, setAssignee] = useState("");
   const [filter, setFilter] = useState<FilterType>("all");
   const [showMyTasksOnly, setShowMyTasksOnly] = useState(false);
+
+  const members = teamMembers || [user?.uid].filter(Boolean);
+  const { memberProfiles } = useTeamMemberProfiles(members);
+
+  // Set default assignee to current user when component mounts
+  useEffect(() => {
+    if (user?.uid && !assignee) {
+      setAssignee(user.uid);
+    }
+  }, [user?.uid, assignee]);
+
+  // Get member display names
+  const getMemberName = (memberId: string) => {
+    if (memberId === user?.uid) return "You";
+    const profile = memberProfiles[memberId];
+    return profile?.name || memberId.slice(0, 8) + "...";
+  };
 
   const addTask = useCallback(() => {
     if (!newTask.trim()) return;
@@ -131,8 +151,8 @@ const TaskSection = ({ onTaskSelect, selectedTask, tasks, onTaskUpdate, onMarkDo
   };
 
   const filteredTasks = tasks.filter(task => {
-    // Filter by ownership first
-    if (showMyTasksOnly && task.assignee !== "You") return false;
+    // Filter by ownership first - check if task is assigned to current user
+    if (showMyTasksOnly && task.assignee !== (user?.uid || "You")) return false;
     
     // Then filter by status
     const status = getTaskStatus(task);
@@ -205,8 +225,10 @@ const TaskSection = ({ onTaskSelect, selectedTask, tasks, onTaskUpdate, onMarkDo
           onChange={(e) => setAssignee(e.target.value)}
           className="input-clean sm:w-40"
         >
-          {mockMembers.map(member => (
-            <option key={member} value={member}>{member}</option>
+          {members.map(memberId => (
+            <option key={memberId} value={memberId}>
+              {getMemberName(memberId)}
+            </option>
           ))}
         </select>
         <button onClick={addTask} className="btn-primary">Add</button>
@@ -238,7 +260,7 @@ const TaskSection = ({ onTaskSelect, selectedTask, tasks, onTaskUpdate, onMarkDo
                 {task.name}
               </p>
               <p className="text-sm text-muted-foreground">
-                {task.assignee} • {task.timeSpent || 0}min
+                {getMemberName(task.assignee)} • {task.timeSpent || 0}min
                 {task.isActive && " • Running"}
               </p>
             </div>

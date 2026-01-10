@@ -18,15 +18,20 @@ const generateTeamCode = (): string => {
 
 const CreateTeamModal = ({ isOpen, onClose, onCreateTeam }: CreateTeamModalProps) => {
   const [teamName, setTeamName] = useState("");
-  const [generatedCode] = useState(generateTeamCode);
+  const [generatedCode] = useState(() => generateTeamCode());
 
   if (!isOpen) return null;
 
-  const handleCreate = () => {
+  const handleCreate = async () => {
     if (!teamName.trim()) return;
-    onCreateTeam(teamName.trim(), generatedCode);
-    setTeamName("");
-    onClose();
+    
+    try {
+      await onCreateTeam(teamName.trim(), generatedCode);
+      setTeamName("");
+      onClose();
+    } catch (error) {
+      console.error("Error creating team:", error);
+    }
   };
 
   return (

@@ -1,6 +1,11 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Settings } from "lucide-react";
+import { useAuth } from "@/hooks/useAuth";
+import { useTeamTasks } from "@/hooks/useTeamTasks";
+import { useTeamMemberProfiles } from "@/hooks/useTeamMemberProfiles";
+import { getTeamByCode, updateTeam } from "@/services/teams";
+import { createTask, updateTask } from "@/services/tasks";
 import TaskSection from "@/components/TaskSection";
 import TimerSection from "@/components/TimerSection";
 import ContributionSection from "@/components/ContributionSection";
@@ -19,88 +24,79 @@ interface Task {
   manuallyMarkedAtRisk?: boolean;
 }
 
-// Mock team data
-const teamData: Record<string, { name: string; code: string; isLeader: boolean }> = {
-  "1": { name: "Product Design", code: "PD2024", isLeader: true },
-  "2": { name: "Engineering", code: "ENG001", isLeader: false },
-  "3": { name: "Marketing", code: "MKT99X", isLeader: false },
-};
-
-const mockMembers = [
-  { id: "1", name: "You", isLeader: true },
-  { id: "2", name: "Sarah Kim", isLeader: false },
-  { id: "3", name: "Mike Johnson", isLeader: false },
-  { id: "4", name: "Emily Davis", isLeader: false },
-];
-
-const now = new Date();
-const initialTasks: Task[] = [
-  { 
-    id: "1", 
-    name: "Design homepage mockups", 
-    assignee: "You", 
-    status: "done", 
-    timeSpent: 45, 
-    isActive: false,
-    lastActivity: new Date(now.getTime() - 2 * 60 * 60 * 1000), // 2 hours ago
-    createdAt: new Date(now.getTime() - 25 * 60 * 60 * 1000), // 25 hours ago
-    manuallyMarkedAtRisk: false
-  },
-  { 
-    id: "2", 
-    name: "Review API documentation", 
-    assignee: "Sarah Kim", 
-    status: "pending", 
-    timeSpent: 12, 
-    isActive: false,
-    lastActivity: new Date(now.getTime() - 50 * 60 * 60 * 1000), // 50 hours ago
-    createdAt: new Date(now.getTime() - 26 * 60 * 60 * 1000), // 26 hours ago
-    manuallyMarkedAtRisk: false
-  },
-  { 
-    id: "3", 
-    name: "Set up CI/CD pipeline", 
-    assignee: "You", 
-    status: "pending", 
-    timeSpent: 5, 
-    isActive: false,
-    lastActivity: new Date(now.getTime() - 30 * 60 * 60 * 1000), // 30 hours ago
-    createdAt: new Date(now.getTime() - 30 * 60 * 60 * 1000), // 30 hours ago
-    manuallyMarkedAtRisk: false
-  },
-];
-
 const TeamWorkspace = () => {
   const navigate = useNavigate();
   const { teamId } = useParams();
+  const { user } = useAuth();
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [showManageModal, setShowManageModal] = useState(false);
-  const [members, setMembers] = useState(mockMembers);
-  const [tasks, setTasks] = useState<Task[]>(initialTasks);
+  const [team, setTeam] = useState<any>(null);
   const [stopTaskTimer, setStopTaskTimer] = useState<((taskId: string) => void) | null>(null);
+  
+  const { tasks, loading: tasksLoading } = useTeamTasks(teamId);
+  const { memberProfiles } = useTeamMemberProfiles(team?.members || []);
 
-  const team = teamData[teamId || ""] || { name: "Team Workspace", code: "XXXXXX", isLeader: false };
-
-  const handleTaskUpdate = (taskId: string, updates: Partial<Task>) => {
-    setTasks(prev => {
-      const existingTask = prev.find(t => t.id === taskId);
-      if (existingTask) {
-        // Update existing task
-        return prev.map(t => t.id === taskId ? { ...t, ...updates } : t);
-      } else {
-        // Add new task
-        return [...prev, { id: taskId, ...updates } as Task];
-      }
-    });
+  // Load team data
+  useEffect(() => {
+    if (!teamId) return;
     
-    // Update selected task if it's the one being updated
-    if (selectedTask?.id === taskId) {
-      setSelectedTask(prev => prev ? { ...prev, ...updates } : null);
+    const loadTeam = async () => {
+      try {
+        const teamData = await getTeamByCode(teamId);
+        setTeam(teamData);
+      } catch (error) {
+        console.error("Error loading team:", error);
+        navigate("/dashboard");
+      }
+    };
+    
+    loadTeam();
+  }, [teamId, navigate]);
+
+  const handleTaskUpdate = async (taskId: string, updates: Partial<Task>) => {
+    if (!teamId) return;
+    
+    try {
+      if (tasks.find(t => t.id === taskId)) {
+        // Update existing task
+        await updateTask(taskId, updates);
+      } else {
+        // Create new task
+        await createTask({
+          teamId,
+          name: updates.name || "New Task",
+          assignee: updates.assignee || user?.uid || "Unknown",
+          status: updates.status || "pending",
+          timeSpent: updates.timeSpent || 0,
+          isActive: updates.isActive || false,
+          manuallyMarkedAtRisk: updates.manuallyMarkedAtRisk || false
+        });
+      }
+    } catch (error) {
+      console.error("Error updating task:", error);
     }
   };
 
-  const handleRemoveMember = (memberId: string) => {
-    setMembers(members.filter(m => m.id !== memberId));
+  // Create team members array with real names
+  const teamMembersWithNames = team?.members?.map((memberId: string) => ({
+    id: memberId,
+    name: memberId === user?.uid ? "You" : (memberProfiles[memberId]?.name || memberId.slice(0, 8) + "..."),
+    isLeader: team?.leader === memberId
+  })) || [];
+
+  const handleRemoveMember = async (memberId: string) => {
+    if (!team || team.leader !== user?.uid) return; // Only leader can remove members
+    
+    try {
+      const updatedMembers = team.members.filter((id: string) => id !== memberId);
+      await updateTeam(team.code, { members: updatedMembers });
+      
+      // Update local state
+      setTeam({ ...team, members: updatedMembers });
+    } catch (error) {
+      console.error("Error removing member:", error);
+      alert("Failed to remove member. Please try again.");
+    }
   };
 
   const handleLeaveTeam = () => {
@@ -110,6 +106,14 @@ const TeamWorkspace = () => {
   const handleDeleteTeam = () => {
     navigate("/dashboard");
   };
+
+  if (!team) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="text-muted-foreground">Loading team...</div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background px-6 py-12">
@@ -150,6 +154,8 @@ const TeamWorkspace = () => {
               tasks={tasks}
               onTaskUpdate={handleTaskUpdate}
               onStopTaskTimer={stopTaskTimer}
+              user={user}
+              teamMembers={team?.members || []}
             />
           </div>
 
@@ -159,8 +165,14 @@ const TeamWorkspace = () => {
               selectedTask={selectedTask} 
               onTaskUpdate={handleTaskUpdate}
               onStopTaskTimer={setStopTaskTimer}
+              teamId={teamId}
+              userId={user?.uid}
             />
-            <ContributionSection />
+            <ContributionSection 
+              teamId={teamId}
+              teamMembers={team?.members || []}
+              memberProfiles={memberProfiles}
+            />
           </div>
         </div>
       </div>
@@ -170,8 +182,8 @@ const TeamWorkspace = () => {
         onClose={() => setShowManageModal(false)}
         teamName={team.name}
         teamCode={team.code}
-        members={members}
-        isLeader={team.isLeader}
+        members={teamMembersWithNames}
+        isLeader={team.leader === user?.uid}
         onRemoveMember={handleRemoveMember}
         onLeaveTeam={handleLeaveTeam}
         onDeleteTeam={handleDeleteTeam}

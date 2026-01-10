@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Play, Square, History } from "lucide-react";
 import SessionHistory from "./SessionHistory";
+import { updateContribution } from "@/services/contributions";
 
 interface Task {
   id: string;
@@ -25,9 +26,11 @@ interface TimerSectionProps {
   selectedTask: Task | null;
   onTaskUpdate: (taskId: string, updates: Partial<Task>) => void;
   onStopTaskTimer?: (stopFn: (taskId: string) => void) => void;
+  teamId?: string;
+  userId?: string;
 }
 
-const TimerSection = ({ selectedTask, onTaskUpdate, onStopTaskTimer }: TimerSectionProps) => {
+const TimerSection = ({ selectedTask, onTaskUpdate, onStopTaskTimer, teamId, userId }: TimerSectionProps) => {
   const [taskTimers, setTaskTimers] = useState<Record<string, number>>({});
   const [activeTaskIds, setActiveTaskIds] = useState<Set<string>>(new Set());
   const [sessions, setSessions] = useState<Session[]>([
@@ -72,7 +75,7 @@ const TimerSection = ({ selectedTask, onTaskUpdate, onStopTaskTimer }: TimerSect
     });
   }, [selectedTask, onTaskUpdate]);
 
-  const handleStop = useCallback(() => {
+  const handleStop = useCallback(async () => {
     if (!selectedTask || !activeTaskIds.has(selectedTask.id)) return;
     
     const duration = taskTimers[selectedTask.id] || 0;
@@ -92,6 +95,11 @@ const TimerSection = ({ selectedTask, onTaskUpdate, onStopTaskTimer }: TimerSect
         isActive: false,
         lastActivity: new Date()
       });
+
+      // Update contributions
+      if (teamId && userId) {
+        await updateContribution(teamId, userId, totalTime, 0);
+      }
     }
     
     setActiveTaskIds(prev => {

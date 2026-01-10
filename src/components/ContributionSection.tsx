@@ -1,31 +1,74 @@
+import { useEffect, useState } from "react";
 import CircularProgress from "./CircularProgress";
 import StatusBadge, { calculateStatus } from "./StatusBadge";
 import LastActiveIndicator from "./LastActiveIndicator";
+import { getTeamContributions, Contribution } from "@/services/contributions";
 
-interface Member {
-  id: string;
-  name: string;
-  tasksCompleted: number;
-  timeSpent: number; // in minutes
-  lastActiveMinutes: number;
+interface ContributionSectionProps {
+  teamId?: string;
+  teamMembers?: string[];
+  memberProfiles?: Record<string, any>;
 }
 
-const mockMembers: Member[] = [
-  { id: "1", name: "Alex Chen", tasksCompleted: 8, timeSpent: 245, lastActiveMinutes: 5 },
-  { id: "2", name: "Sarah Kim", tasksCompleted: 6, timeSpent: 180, lastActiveMinutes: 12 },
-  { id: "3", name: "Mike Johnson", tasksCompleted: 5, timeSpent: 150, lastActiveMinutes: 45 },
-  { id: "4", name: "Emily Davis", tasksCompleted: 3, timeSpent: 90, lastActiveMinutes: 120 },
-];
+const ContributionSection = ({ teamId, teamMembers = [], memberProfiles = {} }: ContributionSectionProps) => {
+  const [contributions, setContributions] = useState<Contribution[]>([]);
+  const [loading, setLoading] = useState(true);
 
-const ContributionSection = () => {
-  // Calculate scores: Score = (Tasks × 10) + Time (minutes)
-  const membersWithScores = mockMembers.map(member => ({
-    ...member,
-    score: (member.tasksCompleted * 10) + member.timeSpent,
-    status: calculateStatus(member.tasksCompleted, member.timeSpent, member.lastActiveMinutes),
-  }));
+  useEffect(() => {
+    if (!teamId) {
+      setLoading(false);
+      return;
+    }
 
-  const maxScore = Math.max(...membersWithScores.map(m => m.score));
+    const loadContributions = async () => {
+      try {
+        const teamContributions = await getTeamContributions(teamId);
+        setContributions(teamContributions);
+      } catch (error) {
+        console.error("Error loading contributions:", error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadContributions();
+  }, [teamId]);
+
+  // Create member data with contributions
+  const membersWithScores = teamMembers.map(memberId => {
+    const contribution = contributions.find(c => c.userId === memberId);
+    const profile = memberProfiles[memberId];
+    
+    const tasksCompleted = contribution?.tasksCompleted || 0;
+    const timeSpent = contribution?.totalTimeSpent || 0;
+    const lastActive = contribution?.lastActive || new Date();
+    const lastActiveMinutes = Math.floor((Date.now() - lastActive.getTime()) / (1000 * 60));
+    
+    return {
+      id: memberId,
+      name: profile?.name || memberId.slice(0, 8) + "...",
+      tasksCompleted,
+      timeSpent,
+      lastActiveMinutes,
+      score: (tasksCompleted * 10) + timeSpent,
+      status: calculateStatus(tasksCompleted, timeSpent, lastActiveMinutes),
+    };
+  });
+
+  const maxScore = Math.max(...membersWithScores.map(m => m.score), 1);
+
+  if (loading) {
+    return (
+      <div className="card-soft">
+        <h2 className="text-lg font-semibold text-foreground mb-6">Contributions</h2>
+        <div className="space-y-4">
+          {[1, 2, 3].map(i => (
+            <div key={i} className="h-20 bg-muted rounded animate-pulse"></div>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="card-soft">
@@ -66,6 +109,12 @@ const ContributionSection = () => {
             </div>
           );
         })}
+        
+        {membersWithScores.length === 0 && (
+          <div className="text-center py-8 text-muted-foreground">
+            No team members found
+          </div>
+        )}
       </div>
     </div>
   );
