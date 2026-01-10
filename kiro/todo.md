@@ -32,11 +32,77 @@
 - [x] Place dark mode toggle on right
 - [x] Keep design slim, clean, non-distracting
 
-### 6. Design System Consistency
-- [ ] Audit all components for whitespace consistency
-- [ ] Ensure soft shadows are applied uniformly
-- [ ] Verify calm typography across all text elements
-- [ ] Remove any loud colors or heavy animations
+### 6. Design System Consistency ✅
+- [x] Audit all components for whitespace consistency
+- [x] Ensure soft shadows are applied uniformly
+- [x] Verify calm typography across all text elements
+- [x] Remove any loud colors or heavy animations
+
+## 🔥 FIRESTORE MIGRATION PLAN
+
+### Phase 1: Firestore Setup & Services
+- [ ] Extend firebase.ts to include Firestore
+- [ ] Create services/teams.ts with CRUD operations
+- [ ] Create services/tasks.ts with CRUD operations
+- [ ] Create services/users.ts for user profile management
+- [ ] Define Firestore security rules
+
+### Phase 2: Data Structure Migration
+- [ ] Replace hardcoded teams in Dashboard with Firestore queries
+- [ ] Replace hardcoded tasks in TeamWorkspace with Firestore queries
+- [ ] Implement user profile creation on first login
+- [ ] Add team creation/joining functionality
+
+### Phase 3: Real-time Features
+- [ ] Add real-time task updates using onSnapshot
+- [ ] Add real-time team member activity
+- [ ] Implement live timer synchronization across team members
+- [ ] Add real-time status badge updates
+
+### Phase 4: Multi-user Data Isolation
+- [ ] Ensure tasks are scoped to teamId
+- [ ] Implement proper user permissions (leader vs member)
+- [ ] Add team member management (remove, promote)
+- [ ] Secure data access with Firestore rules
+
+## 📊 Firestore Collections Design
+
+### `teams` Collection
+```
+{
+  id: teamCode (e.g., "TR123"),
+  name: "Team Rocket",
+  leader: "uid_abc123",
+  members: ["uid_abc123", "uid_def456"],
+  createdAt: timestamp
+}
+```
+
+### `tasks` Collection
+```
+{
+  id: auto-generated,
+  teamId: "TR123",
+  title: "Design UI",
+  assignedTo: "uid_def456",
+  status: "pending" | "done",
+  timeSpent: 0, // minutes
+  isActive: false,
+  lastActivity: timestamp,
+  createdAt: timestamp,
+  manuallyMarkedAtRisk: false
+}
+```
+
+### `users` Collection
+```
+{
+  id: uid,
+  name: "User Name",
+  email: "user@example.com",
+  joinedTeams: ["TR123", "ENG001"]
+}
+```
 
 ## 🔧 Technical Implementation Notes
 
@@ -53,17 +119,18 @@
 - [x] `TaskSection.tsx` - Integrated filtering system
 - [x] `TimerSection.tsx` - Replaced buttons with toggle
 
-### Remaining Tasks
-- [ ] `tailwind.config.ts` - Add dark mode theme variables if needed
-- [ ] Test dark mode across all components
-- [ ] Final design consistency audit
+### Authentication ✅
+- [x] Firebase Auth integration
+- [x] Email/password authentication
+- [x] Social login (Google/GitHub)
+- [x] Protected routes
+- [x] User-friendly error messages
 
 ## 📋 Current Status
-- ✅ Project structure analyzed
-- ✅ Component architecture understood
-- ✅ Enhancement requirements documented
-- ✅ Core features implemented (5/6 major tasks complete)
-- 🔄 Final polish and testing needed
+- ✅ UI enhancements complete
+- ✅ Task management with timers complete
+- ✅ Authentication system complete
+- 🔄 Ready for Firestore migration
 
 ## 🎨 Design Principles Maintained
 - ✅ Minimal and calm aesthetic preserved
@@ -71,13 +138,3 @@
 - ✅ Smooth transitions only (no flashy animations)
 - ✅ Whitespace and soft shadows maintained
 - ✅ Professional appearance in both light/dark modes
-
-## 🚀 Ready for Testing
-All major enhancements have been implemented. The app now includes:
-- Task filtering system
-- Toggle switch timer controls
-- Reorganized layout with chat panel
-- Global dark mode support
-- Clean top navigation bar
-
-Next: Final testing and minor adjustments as needed.

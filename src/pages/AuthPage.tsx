@@ -1,5 +1,11 @@
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import {
+  loginWithEmail,
+  signupWithEmail,
+  loginWithGoogle,
+  loginWithGithub,
+} from "../services/auth";
 
 const AuthPage = () => {
   const navigate = useNavigate();
@@ -10,11 +16,64 @@ const AuthPage = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const getErrorMessage = (error: any) => {
+    const errorCode = error.code;
+    switch (errorCode) {
+      case 'auth/invalid-credential':
+      case 'auth/wrong-password':
+      case 'auth/user-not-found':
+        return 'Incorrect login ID or password';
+      case 'auth/email-already-in-use':
+        return 'Email already in use';
+      case 'auth/weak-password':
+        return 'Password is too weak';
+      case 'auth/invalid-email':
+        return 'Invalid email address';
+      default:
+        return 'Authentication failed';
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    // Mock authentication - just navigate to dashboard
-    navigate("/dashboard");
+    if (!email || !password) return;
+    
+    setLoading(true);
+    setError("");
+    try {
+      if (isLogin) {
+        await loginWithEmail(email, password);
+      } else {
+        await signupWithEmail(email, password);
+      }
+      navigate("/dashboard");
+    } catch (error: any) {
+      console.error("Auth error:", error);
+      setError(getErrorMessage(error));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSocialAuth = async (provider: "google" | "github") => {
+    setLoading(true);
+    setError("");
+    try {
+      if (provider === "google") {
+        await loginWithGoogle();
+      } else {
+        await loginWithGithub();
+      }
+      navigate("/dashboard");
+    } catch (error: any) {
+      console.error("Social auth error:", error);
+      setError(getErrorMessage(error));
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -59,13 +118,53 @@ const AuthPage = () => {
             placeholder="Password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="input-clean w-full"
+            className={`input-clean w-full ${error ? 'border-red-500 text-red-600' : ''}`}
           />
           
-          <button type="submit" className="btn-primary w-full mt-6">
-            {isLogin ? "Log In" : "Sign Up"}
+          {error && (
+            <div className="text-red-500 text-sm mt-2">
+              {error}
+            </div>
+          )}
+          
+          <button 
+            type="submit" 
+            disabled={loading || !email || !password}
+            className="btn-primary w-full mt-6"
+          >
+            {loading ? "Loading..." : isLogin ? "Log In" : "Sign Up"}
           </button>
         </form>
+
+        <div className="mt-6 space-y-3">
+          <div className="relative">
+            <div className="absolute inset-0 flex items-center">
+              <span className="w-full border-t" />
+            </div>
+            <div className="relative flex justify-center text-xs uppercase">
+              <span className="bg-background px-2 text-muted-foreground">Or continue with</span>
+            </div>
+          </div>
+          
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => handleSocialAuth("google")}
+              disabled={loading}
+              className="btn-secondary text-sm"
+            >
+              Google
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSocialAuth("github")}
+              disabled={loading}
+              className="btn-secondary text-sm"
+            >
+              GitHub
+            </button>
+          </div>
+        </div>
 
         <p className="text-center text-sm text-muted-foreground mt-6">
           {isLogin ? "Don't have an account? " : "Already have an account? "}
