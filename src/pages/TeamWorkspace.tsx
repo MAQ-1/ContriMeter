@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Settings, Archive, MessageCircle } from "lucide-react";
+import { Settings, Archive, MessageCircle, Phone } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useTeamTasks } from "@/hooks/useTeamTasks";
 import { useTeamMemberProfiles } from "@/hooks/useTeamMemberProfiles";
@@ -12,6 +12,7 @@ import ContributionSection from "@/components/ContributionSection";
 import TeamManageModal from "@/components/TeamManageModal";
 import ArchivedTasksModal from "@/components/ArchivedTasksModal";
 import TeamChat from "@/components/TeamChat";
+import { CallPanel } from "@/components/CallPanel";
 
 interface Task {
   id: string;
@@ -34,6 +35,7 @@ const TeamWorkspace = () => {
   const [team, setTeam] = useState<any>(null);
   const [showArchivedModal, setShowArchivedModal] = useState(false);
   const [showChat, setShowChat] = useState(false);
+  const [showCallPanel, setShowCallPanel] = useState(false);
   
   const { tasks, loading: tasksLoading } = useTeamTasks(teamId);
   const { memberProfiles } = useTeamMemberProfiles(team?.members || []);
@@ -161,6 +163,13 @@ const TeamWorkspace = () => {
           
           <div className="flex items-center gap-2">
             <button
+              onClick={() => setShowCallPanel(true)}
+              className="p-2 text-muted-foreground hover:text-foreground transition-colors"
+              title="Start team call"
+            >
+              <Phone className="w-4 h-4" />
+            </button>
+            <button
               onClick={() => setShowChat(true)}
               className="p-2 text-muted-foreground hover:text-foreground transition-colors"
               title="Team chat"
@@ -253,6 +262,13 @@ const TeamWorkspace = () => {
         teamId={teamId || ""}
         userId={user?.uid || ""}
         userName={memberProfiles[user?.uid || ""]?.name || "User"}
+      />
+
+      <CallPanel
+        isOpen={showCallPanel}
+        onClose={() => setShowCallPanel(false)}
+        teamId={teamId || ""}
+        userId={user?.uid || ""}
       />
     </div>
   );
