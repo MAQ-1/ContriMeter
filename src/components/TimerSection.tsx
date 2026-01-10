@@ -7,6 +7,11 @@ interface Task {
   name: string;
   assignee: string;
   status: "pending" | "done";
+  timeSpent?: number;
+  isActive?: boolean;
+  lastActivity?: Date;
+  createdAt?: Date;
+  manuallyMarkedAtRisk?: boolean;
 }
 
 interface Session {
@@ -18,23 +23,30 @@ interface Session {
 
 interface TimerSectionProps {
   selectedTask: Task | null;
+  onTaskUpdate: (taskId: string, updates: Partial<Task>) => void;
+  onStopTaskTimer?: (stopFn: (taskId: string) => void) => void;
 }
 
-const TimerSection = ({ selectedTask }: TimerSectionProps) => {
-  const [isRunning, setIsRunning] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
+const TimerSection = ({ selectedTask, onTaskUpdate, onStopTaskTimer }: TimerSectionProps) => {
+  const [taskTimers, setTaskTimers] = useState<Record<string, number>>({});
+  const [activeTaskIds, setActiveTaskIds] = useState<Set<string>>(new Set());
   const [sessions, setSessions] = useState<Session[]>([
     { id: "1", taskName: "Design homepage mockups", duration: 2700, date: new Date(Date.now() - 86400000) },
     { id: "2", taskName: "Review API documentation", duration: 720, date: new Date(Date.now() - 43200000) },
   ]);
   const [showHistory, setShowHistory] = useState(false);
   const intervalRef = useRef<number | null>(null);
-  const currentTaskRef = useRef<Task | null>(null);
 
   useEffect(() => {
-    if (isRunning) {
+    if (activeTaskIds.size > 0) {
       intervalRef.current = window.setInterval(() => {
-        setElapsed(prev => prev + 1);
+        setTaskTimers(prev => {
+          const updated = { ...prev };
+          activeTaskIds.forEach(taskId => {
+            updated[taskId] = (updated[taskId] || 0) + 1;
+          });
+          return updated;
+        });
       }, 1000);
     } else if (intervalRef.current) {
       clearInterval(intervalRef.current);
@@ -42,7 +54,7 @@ const TimerSection = ({ selectedTask }: TimerSectionProps) => {
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
     };
-  }, [isRunning]);
+  }, [activeTaskIds]);
 
   const formatTime = (seconds: number) => {
     const hrs = Math.floor(seconds / 3600);
@@ -52,25 +64,61 @@ const TimerSection = ({ selectedTask }: TimerSectionProps) => {
   };
 
   const handleStart = useCallback(() => {
-    if (!selectedTask) return;
-    currentTaskRef.current = selectedTask;
-    setIsRunning(true);
-  }, [selectedTask]);
+    if (!selectedTask || selectedTask.status === "done") return;
+    setActiveTaskIds(prev => new Set([...prev, selectedTask.id]));
+    onTaskUpdate(selectedTask.id, { 
+      isActive: true,
+      lastActivity: new Date()
+    });
+  }, [selectedTask, onTaskUpdate]);
 
   const handleStop = useCallback(() => {
-    if (elapsed > 0 && currentTaskRef.current) {
+    if (!selectedTask || !activeTaskIds.has(selectedTask.id)) return;
+    
+    const duration = taskTimers[selectedTask.id] || 0;
+    if (duration > 0) {
       const newSession: Session = {
         id: Date.now().toString(),
-        taskName: currentTaskRef.current.name,
-        duration: elapsed,
+        taskName: selectedTask.name,
+        duration,
         date: new Date(),
       };
       setSessions(prev => [newSession, ...prev]);
+      
+      // Update task with accumulated time
+      const totalTime = Math.floor(duration / 60); // Convert to minutes
+      onTaskUpdate(selectedTask.id, { 
+        timeSpent: (selectedTask.timeSpent || 0) + totalTime,
+        isActive: false,
+        lastActivity: new Date()
+      });
     }
-    setIsRunning(false);
-    setElapsed(0);
-    currentTaskRef.current = null;
-  }, [elapsed]);
+    
+    setActiveTaskIds(prev => {
+      const updated = new Set(prev);
+      updated.delete(selectedTask.id);
+      return updated;
+    });
+    setTaskTimers(prev => ({ ...prev, [selectedTask.id]: 0 }));
+  }, [selectedTask, activeTaskIds, taskTimers, onTaskUpdate]);
+
+  const stopTaskTimer = useCallback((taskId: string) => {
+    if (!activeTaskIds.has(taskId)) return;
+    
+    setActiveTaskIds(prev => {
+      const updated = new Set(prev);
+      updated.delete(taskId);
+      return updated;
+    });
+    setTaskTimers(prev => ({ ...prev, [taskId]: 0 }));
+  }, [activeTaskIds]);
+
+  // Expose stopTaskTimer function via callback
+  useEffect(() => {
+    if (onStopTaskTimer) {
+      onStopTaskTimer(stopTaskTimer);
+    }
+  }, [stopTaskTimer, onStopTaskTimer]);
 
   // Keyboard shortcut for S
   useEffect(() => {
@@ -79,7 +127,7 @@ const TimerSection = ({ selectedTask }: TimerSectionProps) => {
         return;
       }
       
-      if (e.key.toLowerCase() === "s" && !isRunning && selectedTask) {
+      if (e.key.toLowerCase() === "s" && selectedTask && !activeTaskIds.has(selectedTask.id)) {
         e.preventDefault();
         handleStart();
       }
@@ -87,7 +135,10 @@ const TimerSection = ({ selectedTask }: TimerSectionProps) => {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isRunning, selectedTask, handleStart]);
+  }, [selectedTask, activeTaskIds, handleStart]);
+
+  const currentElapsed = selectedTask ? (taskTimers[selectedTask.id] || 0) : 0;
+  const isRunning = selectedTask ? activeTaskIds.has(selectedTask.id) : false;
 
   return (
     <div className="card-soft text-center">
@@ -109,7 +160,7 @@ const TimerSection = ({ selectedTask }: TimerSectionProps) => {
           {/* Timer Display */}
           <div className="mb-6">
             <p className="text-5xl font-light text-foreground tracking-wider font-mono mb-4">
-              {formatTime(elapsed)}
+              {formatTime(currentElapsed)}
             </p>
             
             {selectedTask ? (
@@ -121,15 +172,21 @@ const TimerSection = ({ selectedTask }: TimerSectionProps) => {
                 Select a task to start tracking
               </p>
             )}
+            
+            {activeTaskIds.size > 1 && (
+              <p className="text-xs text-muted-foreground mt-2">
+                {activeTaskIds.size} tasks running
+              </p>
+            )}
           </div>
 
           {/* Controls */}
           <div className="flex justify-center gap-3">
             <button 
               onClick={handleStart}
-              disabled={!selectedTask || isRunning}
+              disabled={!selectedTask || isRunning || selectedTask.status === "done"}
               className={`btn-primary flex items-center gap-2 
-                         ${(!selectedTask || isRunning) ? "opacity-50 cursor-not-allowed" : ""}`}
+                         ${(!selectedTask || isRunning || selectedTask.status === "done") ? "opacity-50 cursor-not-allowed" : ""}`}
             >
               <Play className="w-4 h-4" />
               Start

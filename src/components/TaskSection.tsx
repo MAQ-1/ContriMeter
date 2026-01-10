@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
-import { Check } from "lucide-react";
-import StatusBadge, { calculateStatus } from "./StatusBadge";
+import { Check, AlertTriangle } from "lucide-react";
+import StatusBadge from "./StatusBadge";
 
 interface Task {
   id: string;
@@ -8,49 +8,74 @@ interface Task {
   assignee: string;
   status: "pending" | "done";
   timeSpent?: number; // in minutes
+  isActive?: boolean;
+  lastActivity?: Date;
+  createdAt?: Date;
+  manuallyMarkedAtRisk?: boolean;
 }
 
 interface TaskSectionProps {
   onTaskSelect: (task: Task | null) => void;
   selectedTask: Task | null;
+  tasks: Task[];
+  onTaskUpdate: (taskId: string, updates: Partial<Task>) => void;
   onMarkDone?: () => void;
+  onStopTaskTimer?: (taskId: string) => void;
 }
 
-type FilterType = "all" | "active" | "completed";
+type FilterType = "all" | "active" | "completed" | "at-risk" | "inactive";
 
 const mockMembers = ["Alex Chen", "Sarah Kim", "Mike Johnson", "Emily Davis"];
 
-const initialTasks: Task[] = [
-  { id: "1", name: "Design homepage mockups", assignee: "Alex Chen", status: "done", timeSpent: 45 },
-  { id: "2", name: "Review API documentation", assignee: "Sarah Kim", status: "pending", timeSpent: 12 },
-  { id: "3", name: "Set up CI/CD pipeline", assignee: "Mike Johnson", status: "pending", timeSpent: 0 },
-];
-
-const TaskSection = ({ onTaskSelect, selectedTask, onMarkDone }: TaskSectionProps) => {
-  const [tasks, setTasks] = useState<Task[]>(initialTasks);
+const TaskSection = ({ onTaskSelect, selectedTask, tasks, onTaskUpdate, onMarkDone, onStopTaskTimer }: TaskSectionProps) => {
   const [newTask, setNewTask] = useState("");
   const [assignee, setAssignee] = useState(mockMembers[0]);
   const [filter, setFilter] = useState<FilterType>("all");
+  const [showMyTasksOnly, setShowMyTasksOnly] = useState(false);
 
   const addTask = useCallback(() => {
     if (!newTask.trim()) return;
+    const now = new Date();
     const task: Task = {
       id: Date.now().toString(),
       name: newTask,
       assignee,
       status: "pending",
       timeSpent: 0,
+      isActive: false,
+      lastActivity: now,
+      createdAt: now,
+      manuallyMarkedAtRisk: false,
     };
-    setTasks(prev => [...prev, task]);
+    onTaskUpdate(task.id, task);
     setNewTask("");
-  }, [newTask, assignee]);
+  }, [newTask, assignee, onTaskUpdate]);
 
   const toggleStatus = (taskId: string) => {
-    setTasks(tasks.map(t => 
-      t.id === taskId 
-        ? { ...t, status: t.status === "pending" ? "done" : "pending" } 
-        : t
-    ));
+    const task = tasks.find(t => t.id === taskId);
+    if (task) {
+      const newStatus = task.status === "pending" ? "done" : "pending";
+      onTaskUpdate(taskId, { 
+        status: newStatus,
+        isActive: newStatus === "done" ? false : task.isActive, // Stop timer if completing
+        lastActivity: new Date()
+      });
+      
+      // If task is being completed, stop its timer
+      if (newStatus === "done") {
+        onStopTaskTimer?.(taskId);
+      }
+    }
+  };
+
+  const toggleAtRisk = (taskId: string) => {
+    const task = tasks.find(t => t.id === taskId);
+    if (task) {
+      onTaskUpdate(taskId, { 
+        manuallyMarkedAtRisk: !task.manuallyMarkedAtRisk,
+        lastActivity: new Date()
+      });
+    }
   };
 
   const markSelectedDone = useCallback(() => {
@@ -62,7 +87,6 @@ const TaskSection = ({ onTaskSelect, selectedTask, onMarkDone }: TaskSectionProp
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Ignore if typing in input
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
@@ -81,37 +105,81 @@ const TaskSection = ({ onTaskSelect, selectedTask, onMarkDone }: TaskSectionProp
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [markSelectedDone]);
 
-  // Expose markDone for external use
   useEffect(() => {
     if (onMarkDone) {
       onMarkDone();
     }
   }, [onMarkDone]);
 
+  const getTaskStatus = (task: Task): "active" | "at-risk" | "inactive" | "completed" => {
+    if (task.status === "done") return "completed";
+    
+    // If manually marked at-risk, return at-risk (only for non-completed tasks)
+    if (task.manuallyMarkedAtRisk) return "at-risk";
+    
+    // Task is active only when timer is running
+    if (task.isActive) return "active";
+    
+    // All other non-completed tasks are inactive
+    return "inactive";
+  };
+
+  const canMarkAtRisk = (task: Task): boolean => {
+    if (task.status === "done") return false;
+    const status = getTaskStatus({ ...task, manuallyMarkedAtRisk: false });
+    return status === "active" || status === "inactive";
+  };
+
   const filteredTasks = tasks.filter(task => {
-    if (filter === "active") return task.status === "pending";
-    if (filter === "completed") return task.status === "done";
+    // Filter by ownership first
+    if (showMyTasksOnly && task.assignee !== "You") return false;
+    
+    // Then filter by status
+    const status = getTaskStatus(task);
+    if (filter === "active") return status === "active";
+    if (filter === "completed") return status === "completed";
+    if (filter === "at-risk") return status === "at-risk";
+    if (filter === "inactive") return status === "inactive";
     return true;
   });
 
-  const getTaskStatus = (task: Task): "active" | "at-risk" | "inactive" => {
-    const completedCount = task.status === "done" ? 1 : 0;
-    const timeSpent = task.timeSpent || 0;
-    const lastActive = task.status === "done" ? 5 : (timeSpent > 0 ? 10 : 120);
-    return calculateStatus(completedCount, timeSpent, lastActive);
-  };
-
   return (
     <div className="card-soft">
-      <h2 className="text-lg font-semibold text-foreground mb-6">Tasks</h2>
+      <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center gap-3">
+          <label className='flex cursor-pointer select-none items-center'>
+            <div className='relative'>
+              <input
+                type='checkbox'
+                checked={showMyTasksOnly}
+                onChange={() => setShowMyTasksOnly(!showMyTasksOnly)}
+                className='sr-only'
+              />
+              <div
+                className={`box block h-8 w-14 rounded-full ${
+                  showMyTasksOnly ? 'bg-primary' : 'bg-muted'
+                }`}
+              ></div>
+              <div
+                className={`absolute left-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-white transition ${
+                  showMyTasksOnly ? 'translate-x-full' : ''
+                }`}
+              ></div>
+            </div>
+          </label>
+          <span className="text-lg font-semibold text-foreground">
+            {showMyTasksOnly ? "MY TASKS" : "ALL TASKS"}
+          </span>
+        </div>
+      </div>
       
       {/* Filter Tabs */}
       <div className="flex gap-1 mb-6 p-1 bg-background rounded-lg w-fit">
-        {(["all", "active", "completed"] as FilterType[]).map((f) => (
+        {(["all", "active", "completed", "at-risk", "inactive"] as FilterType[]).map((f) => (
           <button
             key={f}
             onClick={() => setFilter(f)}
-            className={`px-3 py-1.5 text-sm rounded-md transition-all duration-200 capitalize
+            className={`px-3 py-1.5 text-xs rounded-md transition-all duration-200 capitalize
                        ${filter === f 
                          ? "bg-card text-foreground shadow-sm" 
                          : "text-muted-foreground hover:text-foreground"}`}
@@ -169,10 +237,26 @@ const TaskSection = ({ onTaskSelect, selectedTask, onMarkDone }: TaskSectionProp
               <p className={`font-medium truncate ${task.status === "done" ? "text-muted-foreground line-through" : "text-foreground"}`}>
                 {task.name}
               </p>
-              <p className="text-sm text-muted-foreground">{task.assignee}</p>
+              <p className="text-sm text-muted-foreground">
+                {task.assignee} • {task.timeSpent || 0}min
+                {task.isActive && " • Running"}
+              </p>
             </div>
             
             <div className="flex items-center gap-2 flex-shrink-0">
+              {canMarkAtRisk(task) && (
+                <button
+                  onClick={(e) => { e.stopPropagation(); toggleAtRisk(task.id); }}
+                  className={`p-1 rounded transition-colors ${
+                    task.manuallyMarkedAtRisk 
+                      ? "text-orange-500 bg-orange-50" 
+                      : "text-muted-foreground hover:text-orange-500"
+                  }`}
+                  title="Mark as at-risk"
+                >
+                  <AlertTriangle className="w-3 h-3" />
+                </button>
+              )}
               <StatusBadge status={getTaskStatus(task)} />
             </div>
           </div>
