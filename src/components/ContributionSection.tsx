@@ -2,37 +2,18 @@ import { useEffect, useState } from "react";
 import CircularProgress from "./CircularProgress";
 import StatusBadge, { calculateStatus } from "./StatusBadge";
 import LastActiveIndicator from "./LastActiveIndicator";
-import { getTeamContributions, Contribution } from "@/services/contributions";
+import { useTeamContributions } from "@/hooks/useTeamContributions";
 
 interface ContributionSectionProps {
   teamId?: string;
   teamMembers?: string[];
   memberProfiles?: Record<string, any>;
+  tasks?: any[];
+  user?: any;
 }
 
-const ContributionSection = ({ teamId, teamMembers = [], memberProfiles = {} }: ContributionSectionProps) => {
-  const [contributions, setContributions] = useState<Contribution[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (!teamId) {
-      setLoading(false);
-      return;
-    }
-
-    const loadContributions = async () => {
-      try {
-        const teamContributions = await getTeamContributions(teamId);
-        setContributions(teamContributions);
-      } catch (error) {
-        console.error("Error loading contributions:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    loadContributions();
-  }, [teamId]);
+const ContributionSection = ({ teamId, teamMembers = [], memberProfiles = {}, tasks = [], user }: ContributionSectionProps) => {
+  const { contributions, loading } = useTeamContributions(teamId);
 
   // Create member data with contributions
   const membersWithScores = teamMembers.map(memberId => {
@@ -40,16 +21,24 @@ const ContributionSection = ({ teamId, teamMembers = [], memberProfiles = {} }: 
     const profile = memberProfiles[memberId];
     
     const tasksCompleted = contribution?.tasksCompleted || 0;
+    const tasksAssigned = tasks.filter(t => t.assignee === memberId).length;
     const timeSpent = contribution?.totalTimeSpent || 0;
     const lastActive = contribution?.lastActive || new Date();
     const lastActiveMinutes = Math.floor((Date.now() - lastActive.getTime()) / (1000 * 60));
     
+    // Calculate progress percentage: (tasks completed / tasks assigned) * 100
+    const progressPercentage = tasksAssigned > 0 ? (tasksCompleted / tasksAssigned) * 100 : 0;
+    
     return {
       id: memberId,
-      name: profile?.name || memberId.slice(0, 8) + "...",
+      name: memberId === user?.uid 
+        ? `${profile?.name || `User ${memberId.slice(-4)}`} (You)`
+        : profile?.name || `User ${memberId.slice(-4)}`,
       tasksCompleted,
+      tasksAssigned,
       timeSpent,
       lastActiveMinutes,
+      progressPercentage,
       score: (tasksCompleted * 10) + timeSpent,
       status: calculateStatus(tasksCompleted, timeSpent, lastActiveMinutes),
     };
@@ -76,35 +65,32 @@ const ContributionSection = ({ teamId, teamMembers = [], memberProfiles = {} }: 
       
       <div className="space-y-4">
         {membersWithScores.map((member, index) => {
-          const percentage = maxScore > 0 ? (member.score / maxScore) * 100 : 0;
-          
           return (
             <div 
               key={member.id}
               className="flex items-center gap-5 p-4 bg-background rounded-lg animate-slide-up"
               style={{ animationDelay: `${index * 100}ms` }}
             >
-              <CircularProgress percentage={percentage} size={64} strokeWidth={5} />
+              <CircularProgress percentage={member.progressPercentage} size={64} strokeWidth={5} />
               
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 mb-0.5">
                   <h3 className="font-medium text-foreground truncate">{member.name}</h3>
-                  <StatusBadge status={member.status} />
                 </div>
                 <div className="flex flex-wrap gap-x-4 gap-y-1">
                   <span className="text-sm text-muted-foreground">
-                    {member.tasksCompleted} tasks
+                    {member.tasksCompleted}/{member.tasksAssigned} tasks
                   </span>
                   <span className="text-sm text-muted-foreground">
-                    {Math.floor(member.timeSpent / 60)}h {member.timeSpent % 60}m
+                    {Math.floor(member.timeSpent / 3600)}h {Math.floor((member.timeSpent % 3600) / 60)}m {member.timeSpent % 60}s
                   </span>
                 </div>
                 <LastActiveIndicator minutes={member.lastActiveMinutes} className="mt-1" />
               </div>
               
               <div className="text-right flex-shrink-0">
-                <p className="text-lg font-semibold text-foreground">{member.score}</p>
-                <p className="text-xs text-muted-foreground">score</p>
+                <p className="text-lg font-semibold text-foreground">{Math.round(member.progressPercentage)}%</p>
+                <p className="text-xs text-muted-foreground">progress</p>
               </div>
             </div>
           );

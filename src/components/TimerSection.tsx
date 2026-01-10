@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { Play, Square, History } from "lucide-react";
 import SessionHistory from "./SessionHistory";
 import { updateContribution } from "@/services/contributions";
+import { addSession, getTeamSessions, Session } from "@/services/sessions";
 
 interface Task {
   id: string;
@@ -17,28 +18,49 @@ interface Task {
 
 interface Session {
   id: string;
+  userId: string;
+  teamId: string;
   taskName: string;
   duration: number;
-  date: Date;
+  createdAt: Date;
 }
 
 interface TimerSectionProps {
   selectedTask: Task | null;
   onTaskUpdate: (taskId: string, updates: Partial<Task>) => void;
-  onStopTaskTimer?: (stopFn: (taskId: string) => void) => void;
   teamId?: string;
   userId?: string;
+  tasks: Task[];
 }
 
-const TimerSection = ({ selectedTask, onTaskUpdate, onStopTaskTimer, teamId, userId }: TimerSectionProps) => {
+const TimerSection = ({ selectedTask, onTaskUpdate, teamId, userId, tasks }: TimerSectionProps) => {
   const [taskTimers, setTaskTimers] = useState<Record<string, number>>({});
   const [activeTaskIds, setActiveTaskIds] = useState<Set<string>>(new Set());
-  const [sessions, setSessions] = useState<Session[]>([
-    { id: "1", taskName: "Design homepage mockups", duration: 2700, date: new Date(Date.now() - 86400000) },
-    { id: "2", taskName: "Review API documentation", duration: 720, date: new Date(Date.now() - 43200000) },
-  ]);
+  const [sessions, setSessions] = useState<Session[]>([]);
   const [showHistory, setShowHistory] = useState(false);
   const intervalRef = useRef<number | null>(null);
+
+  // Load team sessions
+  useEffect(() => {
+    if (!teamId) return;
+    
+    const loadSessions = async () => {
+      try {
+        const teamSessions = await getTeamSessions(teamId);
+        setSessions(teamSessions);
+      } catch (error) {
+        console.error("Error loading sessions:", error);
+      }
+    };
+    
+    loadSessions();
+    
+    // Refresh sessions when history is shown
+    if (showHistory) {
+      const interval = setInterval(loadSessions, 5000);
+      return () => clearInterval(interval);
+    }
+  }, [teamId, showHistory]);
 
   useEffect(() => {
     if (activeTaskIds.size > 0) {
@@ -67,13 +89,25 @@ const TimerSection = ({ selectedTask, onTaskUpdate, onStopTaskTimer, teamId, use
   };
 
   const handleStart = useCallback(() => {
-    if (!selectedTask || selectedTask.status === "done") return;
-    setActiveTaskIds(prev => new Set([...prev, selectedTask.id]));
-    onTaskUpdate(selectedTask.id, { 
-      isActive: true,
-      lastActivity: new Date()
+    if (!selectedTask) return;
+    
+    // Only allow starting timer for tasks assigned to current user
+    if (selectedTask.assignee !== userId) {
+      return;
+    }
+    
+    // Prevent double clicks by checking current state
+    setActiveTaskIds(prev => {
+      if (prev.has(selectedTask.id)) return prev; // Already running
+      
+      onTaskUpdate(selectedTask.id, { 
+        isActive: true,
+        lastActivity: new Date()
+      });
+      
+      return new Set([...prev, selectedTask.id]);
     });
-  }, [selectedTask, onTaskUpdate]);
+  }, [selectedTask, onTaskUpdate, userId]);
 
   const handleStop = useCallback(async () => {
     if (!selectedTask || !activeTaskIds.has(selectedTask.id)) return;
@@ -82,23 +116,30 @@ const TimerSection = ({ selectedTask, onTaskUpdate, onStopTaskTimer, teamId, use
     if (duration > 0) {
       const newSession: Session = {
         id: Date.now().toString(),
+        userId: userId || "",
+        teamId: teamId || "",
         taskName: selectedTask.name,
         duration,
-        date: new Date(),
+        createdAt: new Date(),
       };
       setSessions(prev => [newSession, ...prev]);
       
+      // Save session to Firestore
+      if (teamId && userId) {
+        await addSession(userId, teamId, selectedTask.name, duration);
+      }
+      
       // Update task with accumulated time
-      const totalTime = Math.floor(duration / 60); // Convert to minutes
+      const totalTimeMinutes = Math.floor(duration / 60); // Convert to minutes
       onTaskUpdate(selectedTask.id, { 
-        timeSpent: (selectedTask.timeSpent || 0) + totalTime,
+        timeSpent: (selectedTask.timeSpent || 0) + totalTimeMinutes,
         isActive: false,
         lastActivity: new Date()
       });
 
-      // Update contributions
-      if (teamId && userId) {
-        await updateContribution(teamId, userId, totalTime, 0);
+      // Update contributions for the task assignee (use seconds for real-time updates)
+      if (teamId && selectedTask.assignee) {
+        await updateContribution(teamId, selectedTask.assignee, duration, 0); // Pass seconds directly
       }
     }
     
@@ -121,12 +162,20 @@ const TimerSection = ({ selectedTask, onTaskUpdate, onStopTaskTimer, teamId, use
     setTaskTimers(prev => ({ ...prev, [taskId]: 0 }));
   }, [activeTaskIds]);
 
-  // Expose stopTaskTimer function via callback
+  // Stop timers for tasks that become inactive
   useEffect(() => {
-    if (onStopTaskTimer) {
-      onStopTaskTimer(stopTaskTimer);
-    }
-  }, [stopTaskTimer, onStopTaskTimer]);
+    activeTaskIds.forEach(taskId => {
+      const task = tasks.find(t => t.id === taskId);
+      if (task && task.isActive === false) {
+        setActiveTaskIds(prev => {
+          const updated = new Set(prev);
+          updated.delete(taskId);
+          return updated;
+        });
+        setTaskTimers(prev => ({ ...prev, [taskId]: 0 }));
+      }
+    });
+  }, [tasks, activeTaskIds]);
 
   // Keyboard shortcut for S
   useEffect(() => {
@@ -192,9 +241,9 @@ const TimerSection = ({ selectedTask, onTaskUpdate, onStopTaskTimer, teamId, use
           <div className="flex justify-center gap-3">
             <button 
               onClick={handleStart}
-              disabled={!selectedTask || isRunning || selectedTask.status === "done"}
+              disabled={!selectedTask || isRunning}
               className={`btn-primary flex items-center gap-2 
-                         ${(!selectedTask || isRunning || selectedTask.status === "done") ? "opacity-50 cursor-not-allowed" : ""}`}
+                         ${(!selectedTask || isRunning) ? "opacity-50 cursor-not-allowed" : ""}`}
             >
               <Play className="w-4 h-4" />
               Start

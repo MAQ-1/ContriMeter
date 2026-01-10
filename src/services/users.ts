@@ -67,3 +67,8 @@ export const addTeamToUser = async (uid: string, teamCode: string): Promise<void
     });
   }
 };
+
+export const updateUserProfile = async (uid: string, updates: Partial<User>): Promise<void> => {
+  const userRef = doc(db, "users", uid);
+  await updateDoc(userRef, updates);
+};

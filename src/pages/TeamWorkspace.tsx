@@ -1,16 +1,17 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Settings } from "lucide-react";
+import { Settings, Archive, MessageCircle } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useTeamTasks } from "@/hooks/useTeamTasks";
 import { useTeamMemberProfiles } from "@/hooks/useTeamMemberProfiles";
 import { getTeamByCode, updateTeam } from "@/services/teams";
-import { createTask, updateTask } from "@/services/tasks";
+import { createTask, updateTask, deleteTask, archiveTask, unarchiveTask } from "@/services/tasks";
 import TaskSection from "@/components/TaskSection";
 import TimerSection from "@/components/TimerSection";
 import ContributionSection from "@/components/ContributionSection";
 import TeamManageModal from "@/components/TeamManageModal";
-import KeyboardShortcutsHint from "@/components/KeyboardShortcutsHint";
+import ArchivedTasksModal from "@/components/ArchivedTasksModal";
+import TeamChat from "@/components/TeamChat";
 
 interface Task {
   id: string;
@@ -31,7 +32,8 @@ const TeamWorkspace = () => {
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [showManageModal, setShowManageModal] = useState(false);
   const [team, setTeam] = useState<any>(null);
-  const [stopTaskTimer, setStopTaskTimer] = useState<((taskId: string) => void) | null>(null);
+  const [showArchivedModal, setShowArchivedModal] = useState(false);
+  const [showChat, setShowChat] = useState(false);
   
   const { tasks, loading: tasksLoading } = useTeamTasks(teamId);
   const { memberProfiles } = useTeamMemberProfiles(team?.members || []);
@@ -74,6 +76,37 @@ const TeamWorkspace = () => {
       }
     } catch (error) {
       console.error("Error updating task:", error);
+    }
+  };
+
+  const handleTaskDelete = async (taskId: string) => {
+    if (!confirm("Are you sure you want to delete this task?")) return;
+    
+    try {
+      await deleteTask(taskId);
+    } catch (error) {
+      console.error("Error deleting task:", error);
+    }
+  };
+
+  const handleTaskArchive = async (taskId: string) => {
+    try {
+      await archiveTask(taskId);
+    } catch (error) {
+      console.error("Error archiving task:", error);
+    }
+  };
+
+  const handleArchiveAllCompleted = async () => {
+    const completedTasks = tasks.filter(t => t.status === "done");
+    if (completedTasks.length === 0) return;
+    
+    if (!confirm(`Archive ${completedTasks.length} completed tasks?`)) return;
+    
+    try {
+      await Promise.all(completedTasks.map(t => archiveTask(t.id)));
+    } catch (error) {
+      console.error("Error archiving tasks:", error);
     }
   };
 
@@ -127,7 +160,20 @@ const TeamWorkspace = () => {
           </button>
           
           <div className="flex items-center gap-2">
-            <KeyboardShortcutsHint />
+            <button
+              onClick={() => setShowChat(true)}
+              className="p-2 text-muted-foreground hover:text-foreground transition-colors"
+              title="Team chat"
+            >
+              <MessageCircle className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => setShowArchivedModal(true)}
+              className="p-2 text-muted-foreground hover:text-foreground transition-colors"
+              title="Archived tasks"
+            >
+              <Archive className="w-4 h-4" />
+            </button>
             <button
               onClick={() => setShowManageModal(true)}
               className="p-2 text-muted-foreground hover:text-foreground transition-colors"
@@ -153,9 +199,12 @@ const TeamWorkspace = () => {
               selectedTask={selectedTask}
               tasks={tasks}
               onTaskUpdate={handleTaskUpdate}
-              onStopTaskTimer={stopTaskTimer}
+              onTaskDelete={handleTaskDelete}
+              onTaskArchive={handleTaskArchive}
+              onArchiveAllCompleted={handleArchiveAllCompleted}
               user={user}
               teamMembers={team?.members || []}
+              teamId={teamId}
             />
           </div>
 
@@ -164,14 +213,16 @@ const TeamWorkspace = () => {
             <TimerSection 
               selectedTask={selectedTask} 
               onTaskUpdate={handleTaskUpdate}
-              onStopTaskTimer={setStopTaskTimer}
               teamId={teamId}
               userId={user?.uid}
+              tasks={tasks}
             />
             <ContributionSection 
               teamId={teamId}
               teamMembers={team?.members || []}
               memberProfiles={memberProfiles}
+              tasks={tasks}
+              user={user}
             />
           </div>
         </div>
@@ -187,6 +238,21 @@ const TeamWorkspace = () => {
         onRemoveMember={handleRemoveMember}
         onLeaveTeam={handleLeaveTeam}
         onDeleteTeam={handleDeleteTeam}
+      />
+
+      <ArchivedTasksModal
+        isOpen={showArchivedModal}
+        onClose={() => setShowArchivedModal(false)}
+        teamId={teamId || ""}
+        memberProfiles={memberProfiles}
+      />
+
+      <TeamChat
+        isOpen={showChat}
+        onClose={() => setShowChat(false)}
+        teamId={teamId || ""}
+        userId={user?.uid || ""}
+        userName={memberProfiles[user?.uid || ""]?.name || "User"}
       />
     </div>
   );

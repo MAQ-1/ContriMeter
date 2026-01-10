@@ -139,13 +139,6 @@ const Dashboard = () => {
   return (
     <div className="min-h-screen bg-background px-6 py-12">
       <div className="max-w-2xl mx-auto animate-fade-in">
-        <button 
-          onClick={handleSignOut}
-          className="text-muted-foreground hover:text-foreground transition-colors mb-8 text-sm"
-        >
-          ← Sign out
-        </button>
-
         <h1 className="text-3xl font-semibold text-foreground mb-8">Your Teams</h1>
 
         <div className="flex gap-3 mb-3">

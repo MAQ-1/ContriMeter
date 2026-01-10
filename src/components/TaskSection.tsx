@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
-import { Check, AlertTriangle } from "lucide-react";
+import { Check, AlertTriangle, MoreVertical, Trash2, Archive } from "lucide-react";
 import StatusBadge from "./StatusBadge";
 import { useTeamMemberProfiles } from "@/hooks/useTeamMemberProfiles";
+import { updateContribution, decrementContribution } from "@/services/contributions";
 
 interface Task {
   id: string;
@@ -20,21 +21,23 @@ interface TaskSectionProps {
   selectedTask: Task | null;
   tasks: Task[];
   onTaskUpdate: (taskId: string, updates: Partial<Task>) => void;
+  onTaskDelete?: (taskId: string) => void;
+  onTaskArchive?: (taskId: string) => void;
+  onArchiveAllCompleted?: () => void;
   onMarkDone?: () => void;
-  onStopTaskTimer?: (taskId: string) => void;
   user?: any;
   teamMembers?: string[];
+  teamId?: string;
 }
 
 type FilterType = "all" | "active" | "completed" | "at-risk" | "inactive";
 
-const mockMembers = ["Alex Chen", "Sarah Kim", "Mike Johnson", "Emily Davis"];
-
-const TaskSection = ({ onTaskSelect, selectedTask, tasks, onTaskUpdate, onMarkDone, onStopTaskTimer, user, teamMembers }: TaskSectionProps) => {
+const TaskSection = ({ onTaskSelect, selectedTask, tasks, onTaskUpdate, onTaskDelete, onTaskArchive, onArchiveAllCompleted, onMarkDone, user, teamMembers, teamId }: TaskSectionProps) => {
   const [newTask, setNewTask] = useState("");
   const [assignee, setAssignee] = useState("");
   const [filter, setFilter] = useState<FilterType>("all");
   const [showMyTasksOnly, setShowMyTasksOnly] = useState(false);
+  const [taskMenuOpen, setTaskMenuOpen] = useState<string | null>(null);
 
   const members = teamMembers || [user?.uid].filter(Boolean);
   const { memberProfiles } = useTeamMemberProfiles(members);
@@ -71,20 +74,37 @@ const TaskSection = ({ onTaskSelect, selectedTask, tasks, onTaskUpdate, onMarkDo
     setNewTask("");
   }, [newTask, assignee, onTaskUpdate]);
 
-  const toggleStatus = (taskId: string) => {
+  const toggleStatus = async (taskId: string) => {
     const task = tasks.find(t => t.id === taskId);
     if (task) {
+      // Only allow task assignee to mark task as done
+      if (task.assignee !== user?.uid) {
+        return;
+      }
+      
       const newStatus = task.status === "pending" ? "done" : "pending";
       onTaskUpdate(taskId, { 
         status: newStatus,
-        isActive: newStatus === "done" ? false : task.isActive, // Stop timer if completing
+        isActive: false, // Always stop timer when status changes
         lastActivity: new Date()
       });
       
-      // If task is being completed, stop its timer
-      if (newStatus === "done") {
-        onStopTaskTimer?.(taskId);
+      // Update contributions based on status change
+      if (teamId && task.assignee) {
+        try {
+          if (newStatus === "done") {
+            // Task completed - increment
+            await updateContribution(teamId, task.assignee, 0, 1);
+          } else {
+            // Task unmarked - decrement
+            await decrementContribution(teamId, task.assignee, 1);
+          }
+        } catch (error) {
+          console.error("Error updating contribution:", error);
+        }
       }
+      
+      // Timer will stop automatically via isActive: false in onTaskUpdate
     }
   };
 
@@ -99,10 +119,10 @@ const TaskSection = ({ onTaskSelect, selectedTask, tasks, onTaskUpdate, onMarkDo
   };
 
   const markSelectedDone = useCallback(() => {
-    if (selectedTask && selectedTask.status === "pending") {
+    if (selectedTask && selectedTask.status === "pending" && selectedTask.assignee === user?.uid) {
       toggleStatus(selectedTask.id);
     }
-  }, [selectedTask]);
+  }, [selectedTask, user?.uid]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -115,7 +135,7 @@ const TaskSection = ({ onTaskSelect, selectedTask, tasks, onTaskUpdate, onMarkDo
         e.preventDefault();
         document.querySelector<HTMLInputElement>('[data-task-input]')?.focus();
       }
-      if (e.key.toLowerCase() === "d") {
+      if (e.key.toLowerCase() === "d" && selectedTask && selectedTask.status === "pending") {
         e.preventDefault();
         markSelectedDone();
       }
@@ -176,12 +196,12 @@ const TaskSection = ({ onTaskSelect, selectedTask, tasks, onTaskUpdate, onMarkDo
                 className='sr-only'
               />
               <div
-                className={`box block h-8 w-14 rounded-full ${
-                  showMyTasksOnly ? 'bg-primary' : 'bg-muted'
+                className={`box block h-8 w-14 rounded-full border-2 ${
+                  showMyTasksOnly ? 'bg-primary border-primary' : 'bg-muted border-border'
                 }`}
               ></div>
               <div
-                className={`absolute left-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-white transition ${
+                className={`absolute left-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-white shadow-sm transition ${
                   showMyTasksOnly ? 'translate-x-full' : ''
                 }`}
               ></div>
@@ -194,19 +214,31 @@ const TaskSection = ({ onTaskSelect, selectedTask, tasks, onTaskUpdate, onMarkDo
       </div>
       
       {/* Filter Tabs */}
-      <div className="flex gap-1 mb-6 p-1 bg-background rounded-lg w-fit">
-        {(["all", "active", "completed", "at-risk", "inactive"] as FilterType[]).map((f) => (
+      <div className="flex justify-between items-center mb-6">
+        <div className="flex gap-1 p-1 bg-background rounded-lg w-fit">
+          {(["all", "active", "completed", "at-risk", "inactive"] as FilterType[]).map((f) => (
+            <button
+              key={f}
+              onClick={() => setFilter(f)}
+              className={`px-3 py-1.5 text-xs rounded-md transition-all duration-200 capitalize
+                         ${filter === f 
+                           ? "bg-card text-foreground shadow-sm" 
+                           : "text-muted-foreground hover:text-foreground"}`}
+            >
+              {f}
+            </button>
+          ))}
+        </div>
+        
+        {filter === "completed" && filteredTasks.length > 0 && (
           <button
-            key={f}
-            onClick={() => setFilter(f)}
-            className={`px-3 py-1.5 text-xs rounded-md transition-all duration-200 capitalize
-                       ${filter === f 
-                         ? "bg-card text-foreground shadow-sm" 
-                         : "text-muted-foreground hover:text-foreground"}`}
+            onClick={() => onArchiveAllCompleted?.()}
+            className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1"
           >
-            {f}
+            <Archive className="w-3 h-3" />
+            Archive All
           </button>
-        ))}
+        )}
       </div>
       
       {/* Add Task Form */}
@@ -280,6 +312,51 @@ const TaskSection = ({ onTaskSelect, selectedTask, tasks, onTaskUpdate, onMarkDo
                 </button>
               )}
               <StatusBadge status={getTaskStatus(task)} />
+              
+              {/* Task Menu */}
+              <div className="relative">
+                <button
+                  onClick={(e) => { 
+                    e.stopPropagation(); 
+                    setTaskMenuOpen(taskMenuOpen === task.id ? null : task.id);
+                  }}
+                  className="p-1 text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  <MoreVertical className="w-3 h-3" />
+                </button>
+                
+                {taskMenuOpen === task.id && (
+                  <div className="absolute right-0 top-6 bg-card border rounded-lg shadow-lg py-1 z-10 min-w-32">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (task.assignee === user?.uid) {
+                          onTaskArchive?.(task.id);
+                        }
+                        setTaskMenuOpen(null);
+                      }}
+                      disabled={task.assignee !== user?.uid}
+                      className={`w-full px-3 py-1.5 text-left text-sm hover:bg-muted flex items-center gap-2 ${
+                        task.assignee !== user?.uid ? 'opacity-50 cursor-not-allowed' : ''
+                      }`}
+                    >
+                      <Archive className="w-3 h-3" />
+                      Archive
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onTaskDelete?.(task.id);
+                        setTaskMenuOpen(null);
+                      }}
+                      className="w-full px-3 py-1.5 text-left text-sm hover:bg-muted text-red-600 flex items-center gap-2"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      Delete
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         ))}

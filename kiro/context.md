@@ -1,48 +1,170 @@
-ContriMeter is a minimal, modern web app that brings fairness and transparency to teamwork by making contribution visible.
-It helps teams track tasks, work time, and overall effort in one calm, uncluttered space—so progress is measured by real action, not assumptions.
+# Contrimeter - Team Productivity Tracker
 
-Designed for hackathons, college projects, and small teams, ContriMeter lets users create or join teams, manage tasks, run timers, and view contribution scores through clean dashboards and circular progress indicators. Subtle status badges and activity cues provide quiet accountability without pressure, while the smooth, minimal interface keeps the focus on getting work done—not managing tools.
+## Project Overview
+A real-time team productivity application built with React, TypeScript, and Firebase. Teams can create tasks, track time, and monitor contributions in real-time.
 
-In short, ContriMeter turns teamwork into measurable impact—fair, simple, and distraction-free.
+## Core Features
+- **Team Management**: Create/join teams with unique codes, manage members
+- **Task Management**: Create, assign, and track task completion
+- **Timer System**: Individual task timers with simultaneous tracking
+- **Real-time Contributions**: Live dashboard showing tasks completed and time spent
+- **Session History**: Persistent timer history (latest 20 sessions per team)
+- **Authentication**: Firebase Auth with email/password and social login
 
-## Technical Architecture
+## Tech Stack
+- **Frontend**: React 18, TypeScript, Vite
+- **Styling**: Tailwind CSS, shadcn/ui components
+- **Backend**: Firebase (Firestore, Auth)
+- **State Management**: React hooks, real-time subscriptions
+- **Routing**: React Router DOM
 
-**Frontend Stack:**
-- React 18 + TypeScript
-- Vite build tool
-- React Router for navigation
-- TanStack Query for state management
-- Tailwind CSS + shadcn/ui components
-- Radix UI primitives
+## Architecture
 
-**Project Structure:**
-- `/src/pages/` - Main routes (Index, AuthPage, Dashboard, TeamWorkspace, NotFound)
-- `/src/components/` - Reusable components (TaskSection, TimerSection, ContributionSection, etc.)
-- `/src/components/ui/` - shadcn/ui component library (40+ components)
-- `/src/hooks/` - Custom React hooks (use-toast, use-mobile)
-- `/src/lib/` - Utility functions
+### Firebase Collections
+```
+users/
+├── {userId}/
+    ├── name: string
+    ├── email: string
+    ├── role: string
+    ├── teams: string[]
+    └── createdAt: timestamp
 
-**Key Components:**
-- **TeamWorkspace**: Main workspace with 3-column layout (tasks, timer, contributions)
-- **TaskSection**: Task management with filtering capabilities
-- **TimerSection**: Work time tracking with task selection
-- **ContributionSection**: Member progress visualization with circular indicators
-- **TeamManageModal**: Team settings and member management
+teams/
+├── {teamCode}/
+    ├── name: string
+    ├── code: string (unique)
+    ├── leader: string (userId)
+    ├── members: string[] (userIds)
+    └── createdAt: timestamp
 
-**Current Features:**
-- Team creation/joining with invite codes
-- Task management (create, assign, complete)
-- Time tracking with task association
-- Contribution scoring and visualization
-- Team member management
-- Responsive design with mobile support
+tasks/
+├── {taskId}/
+    ├── teamId: string
+    ├── name: string
+    ├── assignee: string (userId)
+    ├── status: "pending" | "done"
+    ├── timeSpent: number (minutes)
+    ├── isActive: boolean (timer running)
+    ├── manuallyMarkedAtRisk: boolean
+    ├── lastActivity: timestamp
+    └── createdAt: timestamp
 
-**Dependencies of Note:**
-- next-themes (dark mode support ready)
-- @radix-ui/react-switch (for toggle components)
-- lucide-react (icon library)
-- recharts (for potential data visualization)
+contributions/
+├── {contributionId}/
+    ├── teamId: string
+    ├── userId: string
+    ├── tasksCompleted: number
+    ├── totalTimeSpent: number (minutes)
+    ├── lastActive: timestamp
+    └── createdAt: timestamp
 
----
-### Kiro Notes
-> Use this as AI-friendly persistent context window to maintain project understanding
+sessions/
+├── {sessionId}/
+    ├── teamId: string
+    ├── userId: string
+    ├── taskName: string
+    ├── duration: number (minutes)
+    └── createdAt: timestamp
+```
+
+### Key Components
+- **AuthPage**: Login/signup with Firebase Auth
+- **ProfileSetup**: New user onboarding (name/role collection)
+- **Dashboard**: Team overview, create/join teams
+- **TeamWorkspace**: Main workspace with tasks, timer, contributions
+- **TaskSection**: Task CRUD, filtering, assignment
+- **TimerSection**: Individual task timers, session management
+- **ContributionSection**: Real-time team member contributions
+
+### Real-time Hooks
+- **useAuth**: Authentication state management
+- **useUserTeams**: Real-time user's teams subscription
+- **useTeamTasks**: Real-time team tasks subscription
+- **useTeamMemberProfiles**: Fetch team member profiles
+- **useTeamContributions**: Real-time contributions subscription
+
+### Services
+- **auth.ts**: Firebase authentication functions
+- **users.ts**: User profile management
+- **teams.ts**: Team CRUD operations
+- **tasks.ts**: Task management
+- **contributions.ts**: Contribution tracking (increment/decrement)
+- **sessions.ts**: Timer session persistence
+
+## Key Business Logic
+
+### Timer System
+- Only task assignees can start timers for their tasks
+- Multiple timers can run simultaneously for different tasks
+- Timer automatically stops when task is marked complete
+- Time is saved to both task.timeSpent and session history
+
+### Contribution Tracking
+- Bidirectional: increment on task completion, decrement on unmarking
+- Real-time updates using Firestore onSnapshot
+- Tracks both tasks completed and total time spent
+- Updates user's lastActive timestamp
+
+### Task Assignment
+- Tasks can only be assigned to team members
+- Timer restrictions prevent unauthorized usage
+- Status changes update contributions automatically
+
+### Security Rules
+```javascript
+// Firestore rules allow authenticated read/write access
+match /databases/{database}/documents {
+  match /{document=**} {
+    allow read, write: if request.auth != null;
+  }
+}
+```
+
+## Development Setup
+```bash
+npm install
+npm run dev
+```
+
+### Firebase Configuration
+- Project uses Firebase SDK v9+ modular approach
+- Firestore indexes required for complex queries (teamId + createdAt)
+- Deploy rules: `firebase deploy --only firestore:rules`
+- Deploy indexes: `firebase deploy --only firestore:indexes`
+
+## Critical Implementation Details
+
+### Real-time Updates
+- Use `onSnapshot` for live data, not polling
+- Contributions update instantly when tasks are completed
+- All team data syncs in real-time across users
+
+### Timer Stopping Logic
+- When task status changes, `isActive` flag is set to `false`
+- TimerSection monitors `selectedTask.isActive` to stop timers
+- No complex callback chains - simple flag-based approach
+
+### Performance Optimizations
+- Real-time subscriptions with automatic cleanup
+- Skeleton loading states during data fetch
+- Firestore composite indexes for efficient queries
+- Session history limited to 20 entries per team
+
+### Error Handling
+- Graceful fallbacks for offline Firestore
+- User-friendly error messages for auth failures
+- Console logging for debugging Firestore operations
+
+## Known Issues & Solutions
+- **CSS Import Order**: @import must come before @tailwind directives
+- **Firestore Offline**: Show UI even when Firestore is offline
+- **Timer Sync**: Use isActive flag instead of complex callbacks
+- **Real-time Lag**: Use onSnapshot instead of polling for instant updates
+
+## Future Enhancements
+- Team chat functionality
+- Advanced task filtering and sorting
+- Detailed analytics and reporting
+- Mobile responsive improvements
+- Notification system for task assignments

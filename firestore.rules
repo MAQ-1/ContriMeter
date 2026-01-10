@@ -23,6 +23,16 @@ service cloud.firestore {
       allow read, write: if request.auth != null;
     }
     
+    // Allow authenticated users to read/write sessions
+    match /sessions/{sessionId} {
+      allow read, write: if request.auth != null;
+    }
+    
+    // Allow authenticated users to read/write messages
+    match /messages/{messageId} {
+      allow read, write: if request.auth != null;
+    }
+    
     // Allow test documents for debugging
     match /test/{document} {
       allow read, write: if request.auth != null;

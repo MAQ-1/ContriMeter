@@ -16,7 +16,7 @@ export interface Contribution {
   teamId: string;
   userId: string;
   tasksCompleted: number;
-  totalTimeSpent: number; // in minutes
+  totalTimeSpent: number; // in seconds
   lastActive: Date;
   createdAt: Date;
 }
@@ -40,11 +40,28 @@ export const updateContribution = async (
     await setDoc(contributionRef, {
       teamId,
       userId,
-      tasksCompleted,
-      totalTimeSpent: timeSpent,
+      tasksCompleted: Math.max(0, tasksCompleted), // Ensure no negative values
+      totalTimeSpent: Math.max(0, timeSpent),
       lastActive: serverTimestamp(),
       createdAt: serverTimestamp()
     });
+  }
+};
+
+export const decrementContribution = async (
+  teamId: string, 
+  userId: string, 
+  tasksCompleted: number = 0
+): Promise<void> => {
+  const contributionRef = doc(db, "contributions", `${teamId}_${userId}`);
+  
+  try {
+    await updateDoc(contributionRef, {
+      tasksCompleted: increment(-tasksCompleted), // Decrement
+      lastActive: serverTimestamp()
+    });
+  } catch (error) {
+    console.error("Error decrementing contribution:", error);
   }
 };
 

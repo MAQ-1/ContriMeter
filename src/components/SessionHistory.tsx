@@ -2,7 +2,7 @@ interface Session {
   id: string;
   taskName: string;
   duration: number; // in seconds
-  date: Date;
+  createdAt: Date;
 }
 
 interface SessionHistoryProps {
@@ -44,7 +44,7 @@ const SessionHistory = ({ sessions }: SessionHistoryProps) => {
         >
           <div className="min-w-0 flex-1">
             <p className="text-sm text-foreground truncate">{session.taskName}</p>
-            <p className="text-xs text-muted-foreground">{formatDate(session.date)}</p>
+            <p className="text-xs text-muted-foreground">{formatDate(session.createdAt)}</p>
           </div>
           <span className="text-sm font-medium text-muted-foreground ml-3">
             {formatDuration(session.duration)}
